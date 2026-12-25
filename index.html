@@ -659,19 +659,19 @@ function loop(now){if(origin===undefined)origin=now;let t=(now-origin)/1000;if(l
 canvas.onpointerdown=e=>{extra.push({x:e.clientX*w/innerWidth-dx,y:e.clientY*h/innerHeight-dy,t:last});if(extra.length>8)extra.shift()};
 document.querySelector('button').onclick=()=>{origin=undefined;last=-1;extra.length=0;if(window.startMusic)window.startMusic()};
 requestAnimationFrame(loop);
-</script><audio id="bgm" preload="none"></audio>
+</script>
 <script>
 (function(){
   var BASE = "https://incompetech.com/music/royalty-free/mp3-royaltyfree/";
   var tracks = [
-    { name: "Jingle Bells",          src: BASE + "Jingle%20Bells%20Calm.mp3" },
-    { name: "Silent Night",          src: BASE + "Silent%20Night.mp3" },
-    { name: "Holiday Weasel",        src: BASE + "Holiday%20Weasel.mp3" },
-    { name: "Wish Background",       src: BASE + "Wish%20Background.mp3" },
-    { name: "Sugar Plum Faeries",    src: BASE + "Dance%20Of%20The%20Sugar%20Plum%20Fairies.mp3" },
-    { name: "Winter Reflections",    src: BASE + "Winter%20Reflections.mp3" },
-    { name: "Music Box Theme",       src: BASE + "Music%20Box%20Theme.mp3" },
-    { name: "We Wish You",           src: BASE + "We%20Wish%20You.mp3" }
+    { name: "Jingle Bells",       src: BASE + "Jingle%20Bells%20Calm.mp3",                    start: 22, end: 82 },
+    { name: "Sugar Plum",         src: BASE + "Dance%20Of%20The%20Sugar%20Plum%20Fairies.mp3", start: 30, end: 86 },
+    { name: "Holiday Weasel",     src: BASE + "Holiday%20Weasel.mp3",                         start: 8,  end: 76 },
+    { name: "Silent Night",       src: BASE + "Silent%20Night.mp3",                           start: 25, end: 105 },
+    { name: "Wish Background",    src: BASE + "Wish%20Background.mp3",                        start: 120, end: 300 },
+    { name: "We Wish You",        src: BASE + "We%20Wish%20You.mp3",                          start: 12, end: 110 },
+    { name: "Winter Reflections", src: BASE + "Winter%20Reflections.mp3",                     start: 20, end: 110 },
+    { name: "Music Box Theme",    src: BASE + "Music%20Box%20Theme.mp3",                      start: 0,  end: 64 }
   ];
 
   var audio = document.getElementById("bgm");
@@ -680,6 +680,7 @@ requestAnimationFrame(loop);
   var list = document.getElementById("trackList");
   var vol = document.getElementById("musicVol");
 
+  var els = [];
   if (list) {
     list.innerHTML = "";
     tracks.forEach(function(t, i){
@@ -688,10 +689,11 @@ requestAnimationFrame(loop);
       b.dataset.i = i;
       b.textContent = t.name;
       list.appendChild(b);
+      els.push(b);
     });
   }
-  var els = list ? Array.prototype.slice.call(list.querySelectorAll(".track")) : [];
-  var current = -1;
+  var current = 0;
+  var rafId = 0;
   if (vol) audio.volume = 0.6;
 
   function setStatus(s){ if (status) status.textContent = s; }
@@ -704,14 +706,35 @@ requestAnimationFrame(loop);
     if (toggle) toggle.textContent = audio.paused ? "▶" : "⏸";
   }
 
+  // 循环钩子：自动跳过前奏/间奏，只播最好听的片段
+  function tick(){
+    if (!audio.paused && tracks[current]) {
+      var t = tracks[current];
+      if (audio.currentTime >= t.end) audio.currentTime = t.start;
+      rafId = requestAnimationFrame(tick);
+    } else {
+      rafId = 0;
+    }
+  }
+
   function play(i){
-    if (i < 0 || !tracks[i]) { setStatus("放到底了"); return; }
+    if (i < 0 || i >= tracks.length) i = 0;
     current = i;
     audio.src = tracks[i].src;
     setStatus("正在播放：" + tracks[i].name);
+    var startAt = tracks[i].start || 0;
+    var apply = function(){ try { audio.currentTime = startAt; } catch(e) {} };
+    if (audio.readyState >= 1) apply();
+    else audio.addEventListener("loadedmetadata", apply, { once: true });
     var p = audio.play();
     if (p && p.catch) p.catch(function(){ setStatus("点一下 ▶ 或曲名再听"); });
+    if (!rafId) rafId = requestAnimationFrame(tick);
     paint();
+  }
+
+  function next(){
+    current = (current + 1) % tracks.length;
+    play(current);
   }
 
   if (toggle) toggle.addEventListener("click", function(){
@@ -719,12 +742,13 @@ requestAnimationFrame(loop);
       if (audio.paused) {
         var p = audio.play();
         if (p && p.catch) p.catch(function(){ setStatus("点一下 ▶ 或曲名再听"); });
+        if (!rafId) rafId = requestAnimationFrame(tick);
       } else {
         audio.pause();
         setStatus("已暂停");
       }
     } else {
-      play(current < 0 ? 0 : (current % tracks.length));
+      play(current);
     }
     paint();
   });
@@ -737,7 +761,7 @@ requestAnimationFrame(loop);
     });
   });
 
-  audio.addEventListener("ended", function(){ play((current + 1) % tracks.length); });
+  audio.addEventListener("ended", next);
   audio.addEventListener("pause", paint);
   audio.addEventListener("play", paint);
   audio.addEventListener("error", function(){ setStatus("音频加载失败，换一首试试"); });
@@ -751,13 +775,14 @@ requestAnimationFrame(loop);
     if (saved !== null && vol) { vol.value = saved; audio.volume = +saved / 100; }
   } catch (e) {}
 
-  setStatus("点 ▶ 听圣诞音乐 · CC BY 4.0 Kevin MacLeod");
-  paint();
-
   window.startMusic = function(){
-    if (!audio.src) play(0);
+    if (!audio.src) play(current);
     else if (audio.paused) { var p = audio.play(); if (p && p.catch) p.catch(function(){}); paint(); }
   };
+
+  setStatus("已自动跳过前奏，循环最好听片段 · CC BY 4.0 Kevin MacLeod");
+  paint();
 })();
 </script>
+
 </html>
