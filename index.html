@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>给老余的星愿 · Merry Christmas</title>
 <style>*{margin:0}body{background:#050919;overflow:hidden}canvas{position:fixed;width:100%;height:100%;touch-action:manipulation;cursor:pointer}button{position:fixed;right:14px;top:max(12px,env(safe-area-inset-top));background:#090b241a;border:0;color:#fff9;font:22px serif;padding:8px;cursor:pointer}button:active{color:#ffd98a}
 
@@ -31,12 +31,9 @@
 <canvas aria-label="点亮烟花"></canvas><button aria-label="重播">↻</button>
 <div id="music" aria-label="背景音乐">
   <span class="ctl" id="musicToggle">▶</span>
-  <span class="track" data-i="0">All I Want</span>
-  <span class="track" data-i="1">Last Christmas</span>
-  <span class="track" data-i="2">Santa Tell Me</span>
-  <span class="track" data-i="3">Snowman</span>
-  <span class="track" data-i="4">Underneath the Tree</span>
-  <span class="status" id="musicStatus">点歌播放</span>
+  <span id="trackList"></span>
+  <input id="musicVol" type="range" min="0" max="100" value="60" aria-label="音量">
+  <span class="status" id="musicStatus">点 ▶ 听圣诞音乐</span>
 </div>
 <audio id="bgm" preload="none"></audio>
 <script>
@@ -660,108 +657,100 @@ function loop(now){if(origin===undefined)origin=now;let t=(now-origin)/1000;if(l
 canvas.onpointerdown=e=>{extra.push({x:e.clientX*w/innerWidth-dx,y:e.clientY*h/innerHeight-dy,t:last});if(extra.length>8)extra.shift()};
 document.querySelector('button').onclick=()=>{origin=undefined;last=-1;extra.length=0};
 requestAnimationFrame(loop);
-</script><script>
+</script><audio id="bgm" preload="none"></audio>
+<script>
 (function(){
-  const tracks = [
-    {
-      name: "All I Want (Carla Thomas 翻唱)",
-      src: "https://archive.org/download/christmas-at-the-fireside-longines-symphonette-1964-full-album/All%20I%20Want%20For%20Christmas%20Is%20You%20-%20Carla%20Thomas.mp3"
-    },
-    {
-      name: "Last Christmas (8-bit 混音)",
-      src: "https://archive.org/download/8bp038/8bp038-06-goto80-last-christmas-hot-digi-remix.mp3"
-    },
-    {
-      name: "Santa Tell Me",
-      src: "https://archive.org/download/christmasmusicnewandold/Ariana%20Grande%20-%20Santa%20Tell%20Me.mp3"
-    },
-    {
-      name: "Snowman",
-      src: "" // 找到真实音频链接后填这里
-    },
-    {
-      name: "Underneath the Tree",
-      src: "" // 找到真实音频链接后填这里
-    }
+  var BASE = "https://incompetech.com/music/royalty-free/mp3-royaltyfree/";
+  var tracks = [
+    { name: "Jingle Bells",          src: BASE + "Jingle%20Bells%20Calm.mp3" },
+    { name: "Silent Night",          src: BASE + "Silent%20Night.mp3" },
+    { name: "Holiday Weasel",        src: BASE + "Holiday%20Weasel.mp3" },
+    { name: "Wish Background",       src: BASE + "Wish%20Background.mp3" },
+    { name: "Sugar Plum Faeries",    src: BASE + "Dance%20Of%20The%20Sugar%20Plum%20Fairies.mp3" },
+    { name: "Winter Reflections",    src: BASE + "Winter%20Reflections.mp3" },
+    { name: "Music Box Theme",       src: BASE + "Music%20Box%20Theme.mp3" },
+    { name: "We Wish You",           src: BASE + "We%20Wish%20You.mp3" }
   ];
 
-  const audio = document.getElementById("bgm");
-  const toggle = document.getElementById("musicToggle");
-  const status = document.getElementById("musicStatus");
-  const els = [...document.querySelectorAll("#music .track")];
-  let current = -1;
-  audio.volume = 0.65;
+  var audio = document.getElementById("bgm");
+  var toggle = document.getElementById("musicToggle");
+  var status = document.getElementById("musicStatus");
+  var list = document.getElementById("trackList");
+  var vol = document.getElementById("musicVol");
 
-  function setStatus(s){ status.textContent = s; }
+  if (list) {
+    list.innerHTML = "";
+    tracks.forEach(function(t, i){
+      var b = document.createElement("span");
+      b.className = "track";
+      b.dataset.i = i;
+      b.textContent = t.name;
+      list.appendChild(b);
+    });
+  }
+  var els = list ? Array.prototype.slice.call(list.querySelectorAll(".track")) : [];
+  var current = -1;
+  if (vol) audio.volume = 0.6;
+
+  function setStatus(s){ if (status) status.textContent = s; }
 
   function paint(){
-    els.forEach((el, i) => {
+    els.forEach(function(el, i){
       el.classList.toggle("active", i === current);
-      el.classList.toggle("disabled", !tracks[i].src);
+      el.classList.toggle("playing", i === current && !audio.paused);
     });
-    toggle.textContent = audio.paused ? "▶" : "⏸";
+    if (toggle) toggle.textContent = audio.paused ? "▶" : "⏸";
   }
 
-  function firstPlayable(start = 0){
-    for (let k = 0; k < tracks.length; k++) {
-      const i = (start + k) % tracks.length;
-      if (tracks[i].src) return i;
-    }
-    return -1;
-  }
-
-  async function play(i){
-    if (i < 0 || !tracks[i] || !tracks[i].src) {
-      setStatus("这首歌没有可用的免费直链");
-      return;
-    }
-    const changed = current !== i;
+  function play(i){
+    if (i < 0 || !tracks[i]) { setStatus("放到底了"); return; }
     current = i;
-    if (changed || !audio.src) audio.src = tracks[i].src;
-    try {
-      await audio.play();
-      setStatus("正在播放：" + tracks[i].name);
-    } catch (e) {
-      setStatus("浏览器阻止播放，请再点一次");
-    }
+    audio.src = tracks[i].src;
+    setStatus("正在播放：" + tracks[i].name);
+    var p = audio.play();
+    if (p && p.catch) p.catch(function(){ setStatus("点一下 ▶ 或曲名再听"); });
     paint();
   }
 
-  toggle.addEventListener("click", () => {
-    if (!audio.src) {
-      const i = firstPlayable();
-      if (i >= 0) play(i);
-      else setStatus("没有可播放曲目");
-      return;
-    }
-    if (audio.paused) {
-      audio.play().then(() => {
-        setStatus("正在播放：" + (tracks[current]?.name || ""));
-        paint();
-      }).catch(() => setStatus("请再点一次播放"));
+  if (toggle) toggle.addEventListener("click", function(){
+    if (audio.src) {
+      if (audio.paused) {
+        var p = audio.play();
+        if (p && p.catch) p.catch(function(){ setStatus("点一下 ▶ 或曲名再听"); });
+      } else {
+        audio.pause();
+        setStatus("已暂停");
+      }
     } else {
-      audio.pause();
-      setStatus("已暂停");
-      paint();
+      play(current < 0 ? 0 : (current % tracks.length));
     }
+    paint();
   });
 
-  els.forEach(el => {
-    el.addEventListener("click", () => {
-      const i = +el.dataset.i;
-      if (tracks[i].src) play(i);
-      else setStatus("请先填入这首歌的音频链接");
+  els.forEach(function(el){
+    el.addEventListener("click", function(){
+      var i = +el.dataset.i;
+      if (current === i && !audio.paused) { audio.pause(); setStatus("已暂停"); paint(); return; }
+      play(i);
     });
   });
 
-  audio.addEventListener("ended", () => {
-    const i = firstPlayable(current + 1);
-    if (i >= 0) play(i);
-    else { setStatus("播放结束"); paint(); }
-  });
-
+  audio.addEventListener("ended", function(){ play((current + 1) % tracks.length); });
   audio.addEventListener("pause", paint);
   audio.addEventListener("play", paint);
+  audio.addEventListener("error", function(){ setStatus("音频加载失败，换一首试试"); });
+
+  if (vol) vol.addEventListener("input", function(){
+    audio.volume = +vol.value / 100;
+    try { localStorage.setItem("xmasVol", vol.value); } catch (e) {}
+  });
+  try {
+    var saved = localStorage.getItem("xmasVol");
+    if (saved !== null && vol) { vol.value = saved; audio.volume = +saved / 100; }
+  } catch (e) {}
+
+  setStatus("点 ▶ 听圣诞音乐 · CC BY 4.0 Kevin MacLeod");
   paint();
 })();
-</script></html>
+</script>
+</html>
