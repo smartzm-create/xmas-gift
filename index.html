@@ -662,88 +662,242 @@ requestAnimationFrame(loop);
 </script>
 <script>
 (function(){
-  var BASE = "https://incompetech.com/music/royalty-free/mp3-royaltyfree/";
-  var tracks = [
-    { name: "Jingle Bells", src: BASE + "Jingle%20Bells%20Calm.mp3", start: 60, end: 96 }
-  ];
+function makeSound() {
+  'use strict';
+  const period = 23.9, rate = 24000, size = Math.round(rate * period);
+  const wrap = t => ((Number(t) || 0) % period + period) % period;
+  let ctx, music, source, volume, active = false, token = 0, timer;
 
-  var audio = document.getElementById("bgm");
-  var toggle = document.getElementById("musicToggle");
-  var status = document.getElementById("musicStatus");
-  var list = document.getElementById("trackList");
-  var vol = document.getElementById("musicVol");
+  function render() {
+    const audio = ctx.createBuffer(2, size, rate);
+    const L = audio.getChannelData(0), R = audio.getChannelData(1);
+    const { exp, sin, cos, PI, min, max, round } = Math, tau = 2 * PI;
+    let seed = 12579;
+    const noise = () => ((seed = Math.imul(1664525, seed) + 1013904223 | 0) / 2147483648);
+    function voice(key, seconds, fn) {
+      const wave = new Float32Array(round(rate * seconds));
+      const omega = tau * 440 * 2 ** ((key - 69)/12);
+      for (let i=0; i<wave.length; ++i) {
+        const t = i/rate;
+        wave[i] = fn(t, t*omega)*min(1,(seconds-t)*12);
+      }
+      return {key, wave};
+    }
+    const glass = voice(78, 2.55, (t,x) =>
+      (1-exp(-78*t)) * (
+        exp(-3.35*t)*(.76*sin(x)+.32*sin(1.0024*x)) +
+        .094*exp(-4.8*t)*sin(2.002*x) + .029*exp(-7*t)*sin(3.007*x) +
+        .019*exp(-21*t)*sin(5.023*x)));
+    const piano = voice(64, 3.25, (t,x) => {
+      const z=x-.32*exp(-45*t);
+      return (1-exp(-57*t)) * (
+        exp(-1.95*t)*(.65*sin(z)+.36*sin(1.0026*z)+.19*sin(.997*z)) +
+        .41*exp(-2.61*t)*sin(2.0008*z)+.087*exp(-4.7*t)*sin(3.003*z) +
+        .047*exp(-7.5*t)*sin(4.007*z)+.05*exp(-23*t)*noise());
+    });
+    const bass = voice(52, 3.4, (t,x) =>
+      (1-exp(-36*t))*(exp(-1.45*t)*(.69*sin(x)+.29*sin(.997*x)) +
+        .54*exp(-2.42*t)*sin(2.001*x)+.23*exp(-3.0*t)*sin(3.004*x)+
+        .087*exp(-4.5*t)*sin(4.011*x)));
+    const strings = voice(60, 4.7, (t,x) => {
+      x+=.105*sin(t*30);
+      return min(1,t*2.55)*(.45*sin(x)+.31*sin(.995*x)+.26*sin(1.004*x)+
+        .23*sin(1.998*x)+.11*sin(3.005*x)+.065*sin(4*x)+.035*sin(5.015*x));
+    });
 
-  if (list) list.innerHTML = "";
-  var current = 0;
-  var rafId = 0;
-  if (vol) audio.volume = 0.6;
+    function play(v, pitch, t, amp, pan, length) {
+      const start=round(t*rate), data=v.wave, delta=2**((pitch-v.key)/12);
+      const n=min(round(length*rate), size-start, Math.floor((data.length-1)/delta));
+      const a=amp*(1-pan), b=amp*(1+pan);
+      const fade = 1/(rate*(v===strings ? .78 : .21));
+      for (let i=0, p=0; i<n; ++i, p+=delta) {
+        const j=p|0;
+        const y=(data[j]+(p-j)*(data[j+1]-data[j]))*min(1,(n-i)*fade);
+        L[start+i]+=a*y;
+        R[start+i]+=b*y;
+      }
+    }
 
-  function setStatus(s){ if (status) status.textContent = s; }
+    // The first four passes are bright, short, and high in the register.
+    // The second half answers an octave lower with longer left-hand notes.
+    const pulse=2/9;
+    const figure=[83,78,80,0,76,78,80,76,78,80];
+    const strength=[.139,.069,.066,0,.061,.073,.091,.075,.078,.095];
+    for (let bar=0;bar<4;bar++) {
+      const t=.872+bar*10*pulse;
+      const low=bar<2 ? 69 : 64;
+      for (let i=0;i<10;i++) {
+        const pitch=i===9 && bar%2 ? 85 : figure[i];
+        if (!pitch) continue;
+        const at=t+i*pulse;
+        const swell=min(1,max(.058,(at-.70)/2.38));
+        play(glass,pitch+.04,at,(pitch===85 ? .163 : strength[i])*swell,.085,1.42);
+      }
+      play(piano,low,t,bar===0 ? .014 : bar===1 ? .109 : .070,-.17,2.1);
+      play(piano,71,t+pulse,bar===0 ? .018 : .079,-.10,1.24);
+      if(bar===0 || bar===1) {
+        play(glass,73,t+3*pulse,bar===0 ? .042 : .079,-.08,1.32);
+      } else if (bar===2) {
+        play(glass,76,t+2*pulse,.057,-.1,1.17);
+        play(piano,71,t+3*pulse,.089,-.14,1.1);
+      } else {
+        play(glass,75,t+2*pulse,.087,-.11,1.36);
+      }
+      if(bar>=2)play(piano,64,t+6.5*pulse,.027,-.23,1.22);
+    }
+
+    for(let bar=0;bar<7;bar++) {
+      const t=9.74+bar*10*pulse;
+      const minor=bar===2||bar===3||bar===6;
+      const left=minor ? [44,56,63,52,59] : [45,57,52,59,61];
+      const levels=[.072,.055,.068,.064,.066];
+      for(let i=0;i<left.length;i++) {
+        const at=t+i*pulse+(i===1 ? .019 : 0);
+        play(i<3?bass:piano,left[i]-.04,at,levels[i]*(i===1 && bar===0 ? .50 : 1),-.17,i<3?2.32:1.83);
+      }
+      const harmony=minor?[56,59,63,66]:[57,61,64,68];
+      harmony.forEach((pitch,j)=>play(strings,pitch,t+.055*j,.015+(j===0 ? .009 : 0),.25-j*.16,2.86));
+      for(let i=0;i<10;i++) {
+        const pitch=i===9 && bar%2 ? 73 : figure[i]-12;
+        if (!figure[i] || t+i*pulse>=period) continue;
+        const level=[.092,.043,.045,0,.052,.047,.08,.088,.045,.069][i];
+        play(piano,pitch,t+i*pulse,level,.115,1.31);
+      }
+    }
+
+    // A few short bends and descending calls in the upper part of the spectrum.
+    function chirp(t,a,b,d,g,pan) {
+      const n=round(d*rate),start=round(t*rate);
+      let phase=0;
+      for(let i=0;i<n;i++) {
+        const u=i/n;
+        phase+=tau/rate*(a+(b-a)*u+.072*a*sin(PI*u)+22*sin(u*17));
+        const y=g*sin(PI*u)*(sin(phase)+.105*sin(2*phase));
+        L[start+i]+=y*(1-pan); R[start+i]+=y*(1+pan);
+      }
+    }
+    for(const [t,h,g,pan] of [
+      [1.58,3590,.004,-.37],[2.12,4130,.004,.37],[3.61,1770,.009,.15],
+      [4.05,2980,.011,-.38],[4.54,2630,.006,-.15],[5.61,4010,.006,.27],
+      [6.24,3120,.01,.29],[6.56,2620,.012,-.25],[7.11,4270,.004,.4],
+      [8.36,3800,.005,.35],[9.07,3600,.004,-.3],[11.9,2620,.007,-.35],
+      [13.95,4070,.004,.25],[14.66,2225,.011,-.27],[15.53,2200,.004,.22]
+    ]) {
+      chirp(t,h*.915,h*1.04,.106,g,pan);
+      chirp(t+.127,h*1.036,h*.86,.165,g*.82,pan);
+      chirp(t+.335,h*.93,h*.82,.092,g*.42,pan);
+    }
+    // A soft low-frequency transition and a very quiet wash of air.
+    let air=0;
+    for(let i=0;i<size;i++) {
+      const t=i/rate, u=t-9.67;
+      air=.915*air+.085*noise();
+      const width=max(0,min(1,(t-1)*1.45,(17.2-t)*.55));
+      const y=air*width*.012+(u>0 ? .036*sin(tau*(54*u+1.85*(1-exp(-24*u))))*exp(-6*u) : 0);
+      L[i]+=y; R[i]+=y;
+    }
+    // Cross-channel filtered reflections, followed by smooth loop edges.
+    let l=0,r=0;
+    const dl=round(.152*rate),dr=round(.217*rate);
+    const dynamics=[.38,1.36,1.31,1.15,1.34,1.13,1.24,1.07,1.22,1.07,
+                    1.00,1.40,1.03,1.34,1.13,1.04,1.19,1.11,1.26,1.09,1.32,1.07,1.36,1.10];
+    for(let i=0;i<size;i++) {
+      l+=.56*((i>dl?R[i-dl]:0)-l);
+      r+=.48*((i>dr?L[i-dr]:0)-r);
+      const p=max(0,i/rate-.5), k=p|0;
+      const strength=dynamics[k]+((dynamics[k+1] || dynamics[k])-dynamics[k])*(p-k);
+      const gain=min(1,(size-i)/(.135*rate))*1.09;
+      L[i]=(L[i]*strength+.20*l)*gain;
+      R[i]=(R[i]*strength+.19*r)*gain;
+    }
+    return audio;
+  }
+
+  function silence() {
+    if(!source) return;
+    const old=source, gain=volume;
+    source=null;
+    const now=ctx.currentTime;
+    gain.gain.cancelScheduledValues(now);
+    gain.gain.setTargetAtTime(0,now,.007);
+    old.onended=()=>{old.disconnect();gain.disconnect();};
+    old.stop(now+.047);
+  }
+  function sync(t) {
+    if(!active || !ctx || !music) return;
+    silence();
+    volume=ctx.createGain();
+    source=ctx.createBufferSource();
+    source.buffer=music;
+    source.loop=true;
+    source.loopStart=0;
+    source.loopEnd=period;
+    source.connect(volume);
+    volume.connect(ctx.destination);
+    volume.gain.setValueAtTime(0,ctx.currentTime);
+    volume.gain.linearRampToValueAtTime(1,ctx.currentTime+.025);
+    source.start(0,wrap(t));
+  }
+  function stop() {
+    ++token;
+    active=false;
+    silence();
+    clearTimeout(timer);
+    if(ctx) timer=setTimeout(()=>{if(!active)ctx.suspend().catch(()=>{});},65);
+  }
+  async function enable(t=0) {
+    const request=++token, when=performance.now();
+    clearTimeout(timer);
+    try {
+      if(!ctx) ctx=new (window.AudioContext||window.webkitAudioContext)();
+      const starting=ctx.resume();
+      if(!music) music=render();
+      await starting;
+      if(request!==token) return active;
+      if(ctx.state!=='running') throw new Error('Audio unavailable');
+      active=true;
+      sync(t+(performance.now()-when)/1000);
+      return true;
+    } catch {
+      if(request===token) stop();
+      return false;
+    }
+  }
+  return {enable,stop,sync,enabled:()=>active};
+}
+
+  var sound = makeSound();
+  var ctxReady = false;
+
+  function setStatus(s){ var el = document.getElementById("musicStatus"); if (el) el.textContent = s; }
 
   function paint(){
-    if (toggle) toggle.textContent = audio.paused ? "▶" : "⏸";
+    var toggle = document.getElementById("musicToggle");
+    if (toggle) toggle.textContent = sound.enabled() ? "⏸" : "▶";
+    setStatus(sound.enabled() ? "正在播放 · 内置圣诞旋律（离线可听）" : "点 ▶ 听内置圣诞旋律 · 离线可听");
   }
 
-  // 只听高潮：到 end 就跳回 start 循环
-  function tick(){
-    if (!audio.paused && tracks[current]) {
-      var t = tracks[current];
-      if (audio.currentTime >= t.end) audio.currentTime = t.start;
-      rafId = requestAnimationFrame(tick);
-    } else {
-      rafId = 0;
-    }
+  function toggleMusic(){
+    if (sound.enabled()) { sound.stop(); paint(); return; }
+    sound.enable(0).then(function(ok){ if (!ok) setStatus("音频被浏览器拦截，再点一下 ▶"); paint(); });
   }
 
-  function play(){
-    current = 0;
-    var t = tracks[0];
-    audio.src = t.src;
-    setStatus("正在播放：" + t.name + "（高潮循环）");
-    var apply = function(){ try { audio.currentTime = t.start; } catch(e) {} };
-    if (audio.readyState >= 1) apply();
-    else audio.addEventListener("loadedmetadata", apply, { once: true });
-    var p = audio.play();
-    if (p && p.catch) p.catch(function(){ setStatus("点一下 ▶ 再听"); });
-    if (!rafId) rafId = requestAnimationFrame(tick);
-    paint();
-  }
+  var toggle = document.getElementById("musicToggle");
+  if (toggle) toggle.addEventListener("click", toggleMusic);
 
-  if (toggle) toggle.addEventListener("click", function(){
-    if (audio.src) {
-      if (audio.paused) {
-        var p = audio.play();
-        if (p && p.catch) p.catch(function(){ setStatus("点一下 ▶ 再听"); });
-        if (!rafId) rafId = requestAnimationFrame(tick);
-      } else {
-        audio.pause();
-      }
-    } else {
-      play();
-    }
-    paint();
-  });
-
-  audio.addEventListener("ended", function(){ play(); });
-  audio.addEventListener("pause", paint);
-  audio.addEventListener("play", paint);
-  audio.addEventListener("error", function(){ setStatus("音频加载失败，稍后再试"); });
-
-  if (vol) vol.addEventListener("input", function(){
-    audio.volume = +vol.value / 100;
-    try { localStorage.setItem("xmasVol", vol.value); } catch (e) {}
-  });
-  try {
-    var saved = localStorage.getItem("xmasVol");
-    if (saved !== null && vol) { vol.value = saved; audio.volume = +saved / 100; }
-  } catch (e) {}
+  var vol = document.getElementById("musicVol");
+  if (vol) vol.style.display = "none";
 
   window.startMusic = function(){
-    if (!audio.src) play();
-    else if (audio.paused) { var p = audio.play(); if (p && p.catch) p.catch(function(){}); paint(); }
+    if (!sound.enabled()) {
+      sound.enable(0).then(function(ok){ paint(); }).catch(function(){ paint(); });
+    }
   };
 
-  setStatus("▶ 播放 · Jingle Bells 高潮循环 · CC BY 4.0 Kevin MacLeod");
+  document.addEventListener("visibilitychange", function(){
+    if (document.hidden) { if (sound.enabled()) { sound.stop(); paint(); } }
+  });
+
   paint();
 })();
 </script>
