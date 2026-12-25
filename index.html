@@ -1,4 +1,4 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>给老余的星愿 · Merry Christmas</title>
 <style>*{margin:0}body{background:#050919;overflow:hidden}canvas{position:fixed;width:100%;height:100%;touch-action:manipulation;cursor:pointer}button{position:fixed;right:14px;top:max(12px,env(safe-area-inset-top));background:#090b241a;border:0;color:#fff9;font:22px serif;padding:8px;cursor:pointer}button:active{color:#ffd98a}
 
@@ -23,6 +23,8 @@
   margin-left:auto;color:#fff8;font-size:12px;max-width:210px;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 }
+#trackList{display:inline-flex;align-items:center;gap:2px;flex-wrap:wrap}
+#musicVol{width:70px;height:16px;accent-color:#ffd98a;cursor:pointer}
 @media(max-width:600px){
   #music{left:8px;right:8px;bottom:max(8px,env(safe-area-inset-bottom));max-width:none}
   #music .status{display:none}
@@ -655,7 +657,7 @@ function show(t){
 }
 function loop(now){if(origin===undefined)origin=now;let t=(now-origin)/1000;if(last>=0&&t-last>.12){origin+=(t-last-.12)*1000;t=last+.12}if(t-last>=.031||last<0){show(t);last=t}requestAnimationFrame(loop)}
 canvas.onpointerdown=e=>{extra.push({x:e.clientX*w/innerWidth-dx,y:e.clientY*h/innerHeight-dy,t:last});if(extra.length>8)extra.shift()};
-document.querySelector('button').onclick=()=>{origin=undefined;last=-1;extra.length=0};
+document.querySelector('button').onclick=()=>{origin=undefined;last=-1;extra.length=0;if(window.startMusic)window.startMusic()};
 requestAnimationFrame(loop);
 </script><audio id="bgm" preload="none"></audio>
 <script>
@@ -751,6 +753,11 @@ requestAnimationFrame(loop);
 
   setStatus("点 ▶ 听圣诞音乐 · CC BY 4.0 Kevin MacLeod");
   paint();
+
+  window.startMusic = function(){
+    if (!audio.src) play(0);
+    else if (audio.paused) { var p = audio.play(); if (p && p.catch) p.catch(function(){}); paint(); }
+  };
 })();
 </script>
 </html>
